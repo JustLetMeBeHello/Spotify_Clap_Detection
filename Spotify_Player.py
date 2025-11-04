@@ -5,12 +5,23 @@ import numpy as np
 import librosa
 import tensorflow as tf
 import time
-
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
+import subprocess
+import sys
+import pyttsx3
+
+tts = pyttsx3.init()
+
+voice_mode_active = False
+voice_process = None
+
+def run_script(path):
+    python_exec = sys.executable  # use same venv
+    subprocess.Popen([python_exec, path])
 
 # --- CONFIG ---
-model_file = "clap_cnn_checkpoint.keras"
+model_file = "Spotify_Clap_Detection/clap_cnn_checkpoint.keras"
 sr = 16000
 n_mfcc = 40
 max_frames = 32
@@ -19,6 +30,9 @@ log_max = 5           # max number of entries in the log
 last_clap_time = 0
 clap_timeout = 0.4  # waiting time for second clap
 pending_single = False
+
+SINGLE_CLAP_SCRIPT = "/Users/shishirmaddineni/Desktop/Multilingual_Room_Automation/Voice_Agent/audio-recognition.py"
+DOUBLE_CLAP_SCRIPT = "/Users/shishirmaddineni/Desktop/Multilingual_Room_Automation/Voice_AI/whisper_ai.py"
 
 # Load model
 model = tf.keras.models.load_model(model_file)
@@ -31,6 +45,12 @@ def play_pause_spotify():
     subprocess.run([
         "osascript", "-e",
         'tell application "Spotify" to playpause'
+    ])
+
+def pause_spotify():
+    subprocess.run([
+        "osascript", "-e",
+        'tell application "Spotify" to pause'
     ])
 
 def next_track_spotify():
@@ -94,11 +114,28 @@ def handle_clap_prediction(clap_class):
         next_track_spotify()
 
 def finalize_single():
-    global pending_single
-    if pending_single:
+    global pending_single, voice_mode_active, voice_process
+    
+    if pending_single and not voice_mode_active:
         pending_single = False
+        voice_mode_active = True
+
+        pause_spotify()
+        update_status("🎤 Voice Mode Enabled — I'm listening")
+
+        python_exec = sys.executable
+        voice_process = subprocess.Popen([python_exec, SINGLE_CLAP_SCRIPT])
+
+        # When script exits → allow voice mode again
+        def check_process():
+            global voice_mode_active
+            if voice_process.poll() is not None:
+                voice_mode_active = False
+            else:
+                root.after(500, check_process)
+
+        check_process()
         update_status("👏 Single clap detected!")
-        play_pause_spotify()
 
 # --- Tkinter GUI setup ---
 root = tk.Tk()
